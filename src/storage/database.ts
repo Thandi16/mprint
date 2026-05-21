@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 
 const db = SQLite.openDatabaseSync('mprint.db');
@@ -76,4 +77,40 @@ export const deleteBook = (id: number, callback?: () => void): void => {
   db.runSync(`DELETE FROM reviews WHERE book_id=?;`, [id]);
   db.runSync(`DELETE FROM books WHERE id=?;`, [id]);
   callback && callback();
+};
+
+export const importBook = async (
+  pickedUri: string,
+  filename: string,
+  metadata: { title: string; author: string; pageCount: number },
+  callback?: (id: number) => void
+): Promise<void> => {
+  try {
+    const booksDir = FileSystem.documentDirectory + 'books/';
+    const dirInfo = await FileSystem.getInfoAsync(booksDir);
+    if (!dirInfo.exists) {
+      await FileSystem.makeDirectoryAsync(booksDir, { intermediates: true });
+    }
+
+    const dest = booksDir + filename;
+    await FileSystem.copyAsync({ from: pickedUri, to: dest });
+
+    const fileInfo = await FileSystem.getInfoAsync(dest);
+    const fileSizeMb = fileInfo.exists && 'size' in fileInfo
+      ? fileInfo.size / (1024 * 1024)
+      : 0;
+
+    const book: Book = {
+      title: metadata.title,
+      author: metadata.author,
+      page_count: metadata.pageCount,
+      stored_path: dest,
+      status: 'To Read',
+      file_size_mb: parseFloat(fileSizeMb.toFixed(2)),
+    };
+
+    insertBook(book, callback);
+  } catch (error) {
+    console.log('importBook error:', error);
+  }
 };
